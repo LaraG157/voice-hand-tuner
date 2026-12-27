@@ -8,6 +8,7 @@ const ctx = canvas.getContext("2d");
 let handLandmarker;
 let audioContext;
 let volume;
+let reverbAmount;
 
 button.addEventListener("click", async () => {
   button.disabled = true;
@@ -22,6 +23,25 @@ button.addEventListener("click", async () => {
   volume.gain.value = 0; // start silent
   mic.connect(volume);
   volume.connect(audioContext.destination);
+
+    // make a fake "room echo": 2 seconds of noise that fades out
+  const length = audioContext.sampleRate * 2;
+  const echo = audioContext.createBuffer(2, length, audioContext.sampleRate);
+  for (let channel = 0; channel < 2; channel++) {
+    const data = echo.getChannelData(channel);
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 3);
+    }
+  }
+  const reverb = audioContext.createConvolver();
+  reverb.buffer = echo;
+  reverbAmount = audioContext.createGain();
+  reverbAmount.gain.value = 0;
+
+  // second path: volume -> reverb -> amount -> headphones
+  volume.connect(reverb);
+  reverb.connect(reverbAmount);
+  reverbAmount.connect(audioContext.destination);
 
   // load the hand tracking model
   const vision = await FilesetResolver.forVisionTasks(
@@ -65,6 +85,14 @@ function drawFrame() {
     level = Math.min(1, Math.max(0, level));
   }
   volume.gain.setTargetAtTime(level, audioContext.currentTime, 0.05); // change smoothly
+
+    let wet = 0; // no reverb unless both hands are showing
+  if (result.landmarks.length === 2) {
+    const a = result.landmarks[0][9];
+    const b = result.landmarks[1][9];
+    wet = Math.min(1, Math.hypot(a.x - b.x, a.y - b.y));
+  }
+  reverbAmount.gain.setTargetAtTime(wet, audioContext.currentTime, 0.05);
 
   requestAnimationFrame(drawFrame); // repeat for the next frame
 }
