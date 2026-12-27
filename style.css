@@ -1,0 +1,12 @@
+body {
+  font-family: sans-serif;
+  text-align: center;
+}
+
+video {
+  display: block;
+  margin: 20px auto;
+  width: 640px;
+  max-width: 100%;
+  transform: scaleX(-1); /* mirror it */
+}
