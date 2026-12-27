@@ -1,4 +1,3 @@
-import * as Tone from "https://cdn.jsdelivr.net/npm/tone@15/+esm";
 import { FilesetResolver, HandLandmarker } from
   "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/vision_bundle.mjs";
 
@@ -7,7 +6,7 @@ const video = document.getElementById("webcam");
 const canvas = document.getElementById("overlay");
 const ctx = canvas.getContext("2d");
 
-// SETTINGS: change these numbers to change the sound (in semitones)
+// SETTINGS (in semitones), also changeable from the menus on the page
 const TUNES = [0, 4, 7, -12];    // right hand: index, middle, ring, pinky
 const HARMONIES = [4, 7, 12];    // left hand: added in this order
 const FINGERTIPS = [8, 12, 16, 20];
@@ -45,13 +44,29 @@ function makeMenus(title, list) {
 makeMenus("Right hand pitch", TUNES);
 makeMenus("Left hand harmonies", HARMONIES);
 
+// one copy of your voice that can be moved up or down
+function makeShifter(mic) {
+  const node = new AudioWorkletNode(audioContext, "voice-shifter", {
+    channelCount: 1,
+    channelCountMode: "explicit",
+    outputChannelCount: [1]
+  });
+  mic.connect(node);
+  return { node, pitch: node.parameters.get("semitones") };
+}
+
 button.addEventListener("click", async () => {
   button.disabled = true;
-  audioContext = new AudioContext();
-  Tone.setContext(audioContext);
+  audioContext = new AudioContext({ latencyHint: "interactive" });
+  await audioContext.audioWorklet.addModule("shifter.js");
 
   const micStream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    audio: {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      latency: 0
+    }
   });
   const mic = audioContext.createMediaStreamSource(micStream);
 
@@ -61,17 +76,15 @@ button.addEventListener("click", async () => {
   setUpReverb();
 
   // your main voice
-  lead = new Tone.PitchShift({ windowSize: 0.05 });
-  Tone.connect(mic, lead);
-  Tone.connect(lead, volume);
+  lead = makeShifter(mic);
+  lead.node.connect(volume);
 
   // extra copies of your voice, silent until needed
   harmonies = HARMONIES.map(() => {
-    const shifter = new Tone.PitchShift({ windowSize: 0.05 });
+    const shifter = makeShifter(mic);
     const gain = audioContext.createGain();
     gain.gain.value = 0;
-    Tone.connect(mic, shifter);
-    Tone.connect(shifter, gain);
+    shifter.node.connect(gain);
     gain.connect(volume);
     return { shifter, gain };
   });
@@ -157,17 +170,17 @@ function drawFrame() {
   });
 
   const now = audioContext.currentTime;
-  lead.pitch = tune;
+  lead.pitch.value = tune;
   harmonies.forEach((harmony, i) => {
-    harmony.shifter.pitch = tune + HARMONIES[i];
-    harmony.gain.gain.setTargetAtTime(i < harmonyCount ? 0.6 : 0, now, 0.05);
+    harmony.shifter.pitch.value = tune + HARMONIES[i];
+    harmony.gain.gain.setTargetAtTime(i < harmonyCount ? 0.35 : 0, now, 0.05);
   });
 
   let wet = 0;
   if (result.landmarks.length === 2) {
     const a = result.landmarks[0][9];
     const b = result.landmarks[1][9];
-    wet = Math.min(1, Math.hypot(a.x - b.x, a.y - b.y));
+    wet = 0.3 * Math.min(1, Math.hypot(a.x - b.x, a.y - b.y));
   }
   reverbAmount.gain.setTargetAtTime(wet, now, 0.05);
   volume.gain.setTargetAtTime(result.landmarks.length > 0 ? 1 : 0, now, 0.05);
