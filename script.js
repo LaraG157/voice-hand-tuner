@@ -16,6 +16,35 @@ let handLandmarker, audioContext, volume, reverbAmount, lead;
 let harmonies = [];
 let tune = 0;
 
+const NAMES = ["Index", "Middle", "Ring", "Pinky"];
+const settings = document.getElementById("settings");
+
+// make one row of drop-downs that edits the numbers in a list
+function makeMenus(title, list) {
+  const row = document.createElement("p");
+  row.append(title + ": ");
+
+  list.forEach((current, i) => {
+    const menu = document.createElement("select");
+    for (let n = -12; n <= 12; n++) {
+      const text = n > 0 ? "+" + n : String(n);
+      menu.add(new Option(text, n, false, n === current));
+    }
+    menu.addEventListener("change", () => {
+      list[i] = Number(menu.value);
+    });
+
+    const label = document.createElement("label");
+    label.append(" " + NAMES[i] + " ", menu);
+    row.append(label);
+  });
+
+  settings.append(row);
+}
+
+makeMenus("Right hand pitch", TUNES);
+makeMenus("Left hand harmonies", HARMONIES);
+
 button.addEventListener("click", async () => {
   button.disabled = true;
   audioContext = new AudioContext();
